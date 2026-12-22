@@ -1,0 +1,109 @@
+// app/log.leno —— SignInHub 统一日志（2026-12-21）
+// 自己的动作写 actions.log；展示时把 Trae auto.log 与 WorkBuddy signin.log 合在一起。
+import dirs
+import files
+import times
+import "Sys" as Sys
+import "Log" as log
+
+func root(): string {
+    var d = ""
+    try { d = Sys.configDir() } catch e { d = "" }
+    if d == "" { return "" }
+    return dirs.join(d, "SignInHub")
+}
+
+func actions_path(): string {
+    var d = root()
+    if d == "" { return "" }
+    return dirs.join(d, "actions.log")
+}
+
+export func write(string service, string text): void {
+    var p = actions_path()
+    if p == "" { return }
+    try { dirs.mkdir_p(dirs.dirname(p)) } catch e { return }
+    var lg = log.create("signinhub", 20)
+    log.addFile(lg, p)
+    log.raw(lg, service + " | " + text)
+}
+
+// ★ 2026-12-22：错误 / 崩溃信息落盘（用户反馈："崩溃居然没有任何信息出现"）。
+//   之前回调里抛的异常只打到 stderr —— GUI 产物 / 双击启动根本看不到，表现就是"点一下程序没了"。
+//   现在统一写两份：
+//     · error.log（本函数）：时间 + 动作名 + 错误文案（含调用栈），独立文件，事后可查；
+//     · actions.log（调用方另写一行）：界面「日志」页直接能看到。
+export func error_path(): string {
+    var d = root()
+    if d == "" { return "" }
+    return dirs.join(d, "error.log")
+}
+
+export func write_error(string where, string detail): void {
+    var p = error_path()
+    if p == "" { return }
+    try { dirs.mkdir_p(dirs.dirname(p)) } catch e { return }
+    try {
+        string line = times.format(times.now(), "%Y-%m-%d %H:%M:%S") + " | " + where + " | " + detail
+        var lg = log.create("signinhub-err", 20)
+        log.addFile(lg, p)
+        log.raw(lg, line)
+    } catch e { return }
+}
+
+// 运行状态标记（last_state.txt）：进程启动写 ALIVE，每次动作开始/结束改写；
+//   **只有正常退出**（窗口循环返回）才写 IDLE ⇒ 下次启动发现不是 IDLE 就说明上次异常退出/崩溃，
+//   把最后状态报出来（连原生崩溃这种抓不到异常的情况也有线索）。
+func state_path(): string {
+    var d = root()
+    if d == "" { return "" }
+    return dirs.join(d, "last_state.txt")
+}
+
+export func mark_state(string s): void {
+    var p = state_path()
+    if p == "" { return }
+    try { dirs.mkdir_p(dirs.dirname(p)) } catch e { return }
+    try { files.write(p, times.format(times.now(), "%Y-%m-%d %H:%M:%S") + " | " + s + "\n") } catch e { return }
+}
+
+export func read_last_state(): string {
+    var p = state_path()
+    if p == "" or not files.exists(p) { return "" }
+    var t = ""
+    try { t = files.read(p).trim() } catch e { return "" }
+    return t
+}
+
+func read_one(string p, string tag): string {
+    if p == "" or not files.exists(p) { return "" }
+    var text = ""
+    try { text = files.read(p).replace("\r\n", "\n") } catch e { return "" }
+    if text.trim() == "" { return "" }
+    string out = "===== " + tag + " =====\n"
+    Array[string] ls = text.lines()
+    int from = 0
+    if ls.len() > 200 { from = ls.len() - 200 }
+    for from:ls.len()-1 to i { out = out + ls[i] + "\n" }
+    return out
+}
+
+export func read_all(string filter): string {
+    string out = ""
+    if filter != "WorkBuddy" {
+        string traeLog = ""
+        try { traeLog = dirs.join(Sys.configDir(), "TraeSignLeno/auto.log") } catch e { traeLog = "" }
+        out = out + read_one(traeLog, "Trae")
+    }
+    if filter != "Trae" {
+        string wbLog = ""
+        var ov = _env_or("WORKBUDDY_SIGNIN_LOG", "")
+        if ov != "" { wbLog = ov }
+        else { wbLog = dirs.join(dirs.dirname(_script()), "signin.log") }
+        out = out + read_one(wbLog, "WorkBuddy")
+    }
+    if filter != "WorkBuddy" { out = out + read_one(actions_path(), "SignInHub") }
+    if filter != "WorkBuddy" { out = out + read_one(error_path(), "SignInHub错误") }
+    if out.trim() == "" { return "(暂无日志)" }
+    return out
+}

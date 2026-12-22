@@ -1,0 +1,6 @@
+# resource.toml — 打包资源（ui 布局 + 托盘图标）
+[pack]
+onefile = true
+resources = ["ui/**/*.ui", "images/**"]
+
+

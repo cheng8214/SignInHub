@@ -1,0 +1,572 @@
+// SignInHub —— 入口：加载 ui/main.ui，接线所有行为（布局全在 .ui 里）
+_console(false)
+import "SDL3" as SDL3
+use SDL3.(Event, Renderer, UiWindow, Panel, Canvas, Toggle, Font, Color, Card, Label, Button, ComboBox, Edit)
+import "app/actions.leno" as act
+import "app/log_view.leno" as applog
+import "app/scheduler.leno" as scheduler
+import "app/tray.leno" as tray
+import "lib/trae/trae_core.leno" as tcore
+import "lib/trae/trae_devices.leno" as tdev
+import "lib/trae/trae_history.leno" as thist
+import "lib/trae/trae_settings.leno" as tcfg
+import "lib/wb/wb_auth.leno" as wauth
+import "lib/wb/wb_auto.leno" as wauto
+import "Sys" as Sys
+
+UiWindow? gW = null
+Font? gCalFont = null
+Array[Array[string]] gTraeAccs = []
+Array[Array[string]] gWbAccs = []
+string gTraeBrand = "", gTraeUser = ""
+int gWbSel = -1
+int gCalY = 2026, gCalM = 1, gSelDay = 0
+string gTraeLast = "—", gWbLast = "—"
+string gLogFilter = "全部"
+
+func set_label(UiWindow w, string id, string text) {
+    var l = w.label(id)
+    if l != null { l.set_text(text) }
+}
+
+// ★ 2026-12-22：签到结果是**长文案**（如"签到失败（code=1001）We're sorry, but we are
+//   not able to authenticate you. …"），塞进固定行的标签里：
+//   · 不处理 ⇒ 单行直接画出白卡/窗口外（用户最初报的"字体超出白色框框"✗）；
+//   · 硬折行 ✗（实测截图：总览卡状态折 4 行、最近折 4 行 ⇒ 把下面"账号/最近/按钮"全压乱、
+//     文字冲出白卡，看着像界面崩了）；
+//   · 正解：按容器内宽**单行省略号截断**（框架 Label.truncate=1 + max_w；hover 有全文 tooltip ✓）。
+//   另外 Trae 签到页的"今日："行与底部"最近"行同理：前者截断防压到右侧"积分"，后者折行
+//   展示完整结果（底部 y=640..696 能放 2 行，超宽会冲窗口右边 ⇒ 必须折行/截断）。
+//   这里运行时显式补设，不依赖 .ui 键（设计器保存易丢键）。
+func init_label_guards(UiWindow w) {
+    // 总览卡两处动态行：单行省略截断（318 = 卡内宽）
+    Array[string] ids = ["lblTraeStatus", "lblWbStatus", "lblTraeLast", "lblWbLast"]
+    for ids to id {
+        var l = w.label(id)
+        if l != null {
+            l.set_wrap(false)
+            l.set_truncate(1)
+            l.set_max_w(318.0)
+            if id == "lblTraeStatus" or id == "lblWbStatus" { l.set_font_size(12.0) }
+        }
+    }
+    // Trae 页顶部"今日…"行：长文案截断在 360 内，不压右侧"积分"
+    var tb = w.label("lblTraeBadge")
+    if tb != null { tb.set_wrap(false); tb.set_truncate(1); tb.set_max_w(360.0) }
+    // Trae 页底部"最近"行：折行（最长结果 2 行放得下，避免冲出窗口右边）
+    var tn = w.label("lblTraeNote")
+    if tn != null { tn.set_truncate(0); tn.set_wrap(true); tn.set_wrap_w(660.0) }
+    // WB 页底部"最近"行：单行截断（完整结果同屏上方报告框已有）
+    var wn = w.label("lblWbNote")
+    if wn != null { wn.set_wrap(false); wn.set_truncate(1); wn.set_max_w(660.0) }
+}
+
+// ★ 2026-12-22：错误兜底（用户反馈"崩溃居然没有任何信息出现"）。
+//   Leno 里 UI 回调抛未捕获异常会**直接结束窗口循环**（实测：只在 stderr 打一段 [错误]，
+//   GUI 产物/双击启动根本看不到 ⇒ 用户看到的就是"点一下程序没了、还没信息"）。
+//   ⇒ 所有回调套 guarded()：异常兜住 → 写 error.log + actions.log + 顶部状态条 + toast，
+//     程序继续跑；同时把动作前后写进 last_state.txt，用来发现"上次异常退出"。
+func err_msg(Dict[string, any] e): string {
+    return _str(e.get("msg", "未知错误"))
+}
+
+func report_error(UiWindow w, string where, Dict[string, any] e): void {
+    string msg = err_msg(e)
+    print("[SignInHub][错误][" + where + "] " + msg + "\n")
+    try { applog.mark_state("ALIVE | 动作 " + where + " 异常") } catch err2 { var _x = 1 }
+    try { applog.write("SignInHub", "错误[" + where + "]：" + msg) } catch err2 { var _x = 1 }
+    try { applog.write_error(where, msg) } catch err2 { var _x = 1 }
+    try {
+        set_label(w, "lblGlobalStatus", "出错（" + where + "），详情见日志")
+        SDL3.toast("出错：" + where + "（详见日志）")
+        SDL3.requestRedraw()
+    } catch err2 { var _x = 1 }
+}
+
+func guarded(UiWindow w, string where, func():void body): func():void {
+    return func() {
+        try { applog.mark_state("ALIVE | 动作 " + where + " 开始") } catch err2 { var _x = 1 }
+        bool ok = true
+        try { body() } catch e {
+            ok = false
+            report_error(w, where, e)
+        }
+        if ok { try { applog.mark_state("ALIVE | 动作 " + where + " 完成") } catch err2 { var _x = 1 } }
+    }
+}
+
+func set_edit(UiWindow w, string id, string text) {
+    var e = w.edit(id)
+    if e != null { e.set_text(text) }
+}
+
+func show_result(UiWindow w, string labelId, string reportId, string text) {
+    set_label(w, labelId, text)
+    if reportId != "" { set_edit(w, reportId, text) }
+    SDL3.toast(text)
+}
+
+func has_day(Array[string] arr, string key): bool {
+    for arr to v { if v == key { return true } }
+    return false
+}
+
+func pad2(int n): string { return if n < 10 then "0" + _str(n) else _str(n) }
+
+// ★ 2026-12-21：页面控件已经挂在各自 pageXxx Panel 的 children 下（ui/main.ui 嵌套）。
+//   切页只需切换 Panel 的 visible：框架 Panel.render/process 会按 visible 整棵子树短路，
+//   不用再逐个 set_visible 子控件；设计页也能选中隐藏页 Panel 单独预览/编辑。
+func set_page(UiWindow w, string active) {
+    Array[string] keys = ["pageOverview", "pageTrae", "pageWb", "pageSettings", "pageLog"]
+    for keys to id {
+        var p = w.find(id)
+        if p is Panel => pn { pn.set_visible(id == active) }
+    }
+    Array[string] navs = ["navOverview", "navTrae", "navWb", "navSettings", "navLog"]
+    for navs to id {
+        var b = w.button(id)
+        if b != null {
+            b.set_bg_color(if id == active then #4F46E5 else #FFFFFF)
+            b.set_text_color(if id == active then #FFFFFF else #374151)
+        }
+    }
+}
+
+func refresh_overview(UiWindow w) {
+    set_label(w, "lblOvDate", act.now_date())
+    set_label(w, "lblTraeAccounts", "账号：" + _str(act.trae_accounts().len()))
+    set_label(w, "lblWbAccounts", "账号：" + _str(act.wb_accounts().len()))
+    set_label(w, "lblTraeLast", "最近：" + gTraeLast)
+    set_label(w, "lblWbLast", "最近：" + gWbLast)
+    set_label(w, "lblTraeStatus", "状态：" + (if gTraeLast == "—" then "待查询" else gTraeLast))
+    set_label(w, "lblWbStatus", "状态：" + (if gWbLast == "—" then "待查询" else gWbLast))
+    set_label(w, "lblTraeAuto", act.trae_auto_text())
+    set_label(w, "lblWbAuto", act.wb_auto_text())
+}
+
+func refresh_accounts(UiWindow w) {
+    gTraeAccs = act.trae_accounts()
+    var cb = w.combo("cbTraeAcc")
+    Array[string] items = []
+    for gTraeAccs to a { if a.len() >= 2 { items.add(a[0] + " / " + a[1]) } }
+    if cb != null {
+        cb.set_items(items)
+        if items.len() > 0 { cb.set_selected(0) }
+    }
+    if gTraeAccs.len() > 0 and gTraeAccs[0].len() >= 2 {
+        gTraeBrand = gTraeAccs[0][0]
+        gTraeUser = gTraeAccs[0][1]
+    }
+    set_label(w, "lblTraeDevice", "设备号：" + tdev.get(gTraeBrand, gTraeUser))
+
+    gWbAccs = act.wb_accounts()
+    var wcb = w.combo("cbWbAcc")
+    Array[string] wbItems = []
+    for gWbAccs to a { if a.len() >= 2 { wbItems.add(a[1]) } }
+    if wcb != null {
+        wcb.set_items(wbItems)
+        if wbItems.len() > 0 { wcb.set_selected(0) }
+    }
+    gWbSel = if wbItems.len() > 0 then 0 else -1
+    set_label(w, "lblWbMode", "凭据模式：" + wauth.credential_mode())
+    var st = wauto.load_state_of(wauto.current_uid())
+    set_label(w, "lblWbStats", "连签 " + st.streak + " · 累计 " + st.total + " · 能量 " + st.energy)
+}
+
+func refresh_settings(UiWindow w) {
+    var t = w.find("tglTraeAuto")
+    if t is Toggle => tg { tg.set_on(tcfg.settingsEnabled()) }
+    set_edit(w, "edtTraeTime", pad2(tcfg.settingsHour()) + ":" + pad2(tcfg.settingsMinute()))
+    var tr = w.find("tglTraeRetry")
+    if tr is Toggle => tg { tg.set_on(tcfg.settingsRetry()) }
+    var c = wauto.load_cfg()
+    var wt = w.find("tglWbAuto")
+    if wt is Toggle => tg { tg.set_on(c.signin_on) }
+    set_edit(w, "edtWbTime", c.signin_at)
+    var wp = w.find("tglWbPoll")
+    if wp is Toggle => tg { tg.set_on(c.poll_on) }
+    set_edit(w, "edtWbPoll", _str(c.poll_minutes))
+    var trayTgl = w.find("tglTray")
+    if trayTgl is Toggle => tg { tg.set_on(c.close_to_tray) }
+    var auto = w.find("tglAutostart")
+    if auto is Toggle => tg { tg.set_on(Sys.getAutostart("SignInHub") != "") }
+}
+
+func refresh_log(UiWindow w) { set_edit(w, "edtLog", applog.read_all(gLogFilter)) }
+
+func draw_cal(Renderer r, float x, float y, float cw, float ch) {
+    if gCalFont is Font => f { draw_cal_font(r, x, y, cw, ch, f) }
+}
+
+func draw_cal_font(Renderer r, float x, float y, float cw, float ch, Font f) {
+    if gTraeBrand == "" or gTraeUser == "" { return }
+    var days = thist.month_days(gTraeBrand, gTraeUser, gCalY, gCalM)
+    if days.len() < 2 { return }
+    Array[string] ok = days[0]
+    Array[string] has = days[1]
+    float c0 = cw / 7.0
+    float r0 = ch / 6.0
+    Array[string] heads = ["日", "一", "二", "三", "四", "五", "六"]
+    for 0:6 to i {
+        r.setColor(#6B7280)
+        r.drawText(f, heads[i], x + i * c0 + c0 / 2.0 - 7.0, y + 4.0, #6B7280)
+    }
+    int first = tcore.weekday_of(gCalY, gCalM, 1)
+    int total = tcore.days_in_month(gCalY, gCalM)
+    for 1:total to d {
+        int idx = first + d - 1
+        int row = idx / 7
+        int col = idx % 7
+        if row > 5 { continue }
+        string key = pad2(d)
+        bool good = has_day(ok, key)
+        bool rec = has_day(has, key)
+        Color bg = if good then #D1FAE5 else (if rec then #FEF3C7 else #FFFFFF)
+        r.setColor(bg)
+        r.fillRoundedRect(x + col * c0 + 2.0, y + (row + 1) * r0 + 2.0, c0 - 4.0, r0 - 4.0, 4.0)
+        if d == gSelDay {
+            r.setColor(#3B82F6)
+            r.drawRoundedRect(x + col * c0 + 2.0, y + (row + 1) * r0 + 2.0, c0 - 4.0, r0 - 4.0, 4.0)
+        }
+        r.setColor(#111827)
+        r.drawText(f, _str(d), x + col * c0 + c0 / 2.0 - 6.0, y + (row + 1) * r0 + 8.0, #111827)
+    }
+}
+
+func cal_click(float lx, float ly) {
+    float c0 = 500.0 / 7.0
+    float r0 = 320.0 / 6.0
+    int col = _int(lx / c0)
+    int row = _int(ly / r0) - 1
+    if col < 0 or col > 6 or row < 0 or row > 5 { return }
+    int first = tcore.weekday_of(gCalY, gCalM, 1)
+    int d = row * 7 + col - first + 1
+    if d < 1 or d > tcore.days_in_month(gCalY, gCalM) { return }
+    gSelDay = d
+    if gW is UiWindow => w {
+        string rec = thist.get_day(gTraeBrand, gTraeUser, tcore.date_str(gCalY, gCalM, d))
+        set_edit(w, "edtTraeDay", _str(d) + " 日\n" + (if rec == "" then "无记录" else rec))
+        SDL3.requestRedraw()
+    }
+}
+
+func select_trae(UiWindow w, int idx) {
+    if idx < 0 or idx >= gTraeAccs.len() or gTraeAccs[idx].len() < 2 { return }
+    gTraeBrand = gTraeAccs[idx][0]
+    gTraeUser = gTraeAccs[idx][1]
+    set_label(w, "lblTraeDevice", "设备号：" + tdev.get(gTraeBrand, gTraeUser))
+    set_label(w, "lblTraeBadge", "今日：待查询")
+    gSelDay = 0
+    var t = tcore.today_parts()
+    gCalY = t[0]
+    gCalM = t[1]
+    set_label(w, "lblMonth", _str(gCalY) + "-" + pad2(gCalM))
+    set_edit(w, "edtTraeDay", "点日历格子看当天记录")
+    SDL3.requestRedraw()
+}
+
+func select_wb(UiWindow w, int idx) {
+    if idx < 0 or idx >= gWbAccs.len() or gWbAccs[idx].len() < 2 { return }
+    gWbSel = idx
+    var st = wauto.load_state_of(gWbAccs[idx][0])
+    set_label(w, "lblWbBadge", "今日：" + st.today_status)
+    set_label(w, "lblWbStats", "连签 " + st.streak + " · 累计 " + st.total + " · 能量 " + st.energy)
+}
+
+func wb_path(): string {
+    if gWbSel < 0 or gWbSel >= gWbAccs.len() or gWbAccs[gWbSel].len() < 3 { return "" }
+    return gWbAccs[gWbSel][2]
+}
+
+func wb_uid(): string {
+    if gWbSel < 0 or gWbSel >= gWbAccs.len() { return "" }
+    return gWbAccs[gWbSel][0]
+}
+
+func do_trae_sign(UiWindow w) {
+    if gTraeBrand == "" { SDL3.toast("请先选择 Trae 账号"); return }
+    set_label(w, "lblTraeNote", "签到中…")
+    gTraeLast = act.trae_sign(gTraeBrand, gTraeUser)
+    set_label(w, "lblTraeNote", gTraeLast)
+    set_label(w, "lblTraeBadge", gTraeLast)
+    refresh_overview(w)
+    SDL3.toast(gTraeLast)
+}
+
+func do_trae_status(UiWindow w) {
+    if gTraeBrand == "" { SDL3.toast("请先选择 Trae 账号"); return }
+    set_label(w, "lblTraeNote", "查询中…")
+    gTraeLast = act.trae_status(gTraeBrand, gTraeUser)
+    set_label(w, "lblTraeNote", gTraeLast)
+    set_label(w, "lblTraeBadge", gTraeLast)
+    refresh_overview(w)
+    SDL3.toast(gTraeLast)
+}
+
+func do_wb_sign(UiWindow w) {
+    if wb_path() == "" { SDL3.toast("请先选择 WorkBuddy 账号"); return }
+    set_label(w, "lblWbAuto", "签到中…")
+    set_label(w, "lblWbNote", "签到中…")
+    gWbLast = act.wb_sign(wb_uid(), wb_path())
+    set_edit(w, "edtWbReport", gWbLast)
+    set_label(w, "lblWbNote", gWbLast)
+    refresh_overview(w)
+}
+
+func do_wb_status(UiWindow w) {
+    if wb_path() == "" { SDL3.toast("请先选择 WorkBuddy 账号"); return }
+    set_label(w, "lblWbAuto", "查询中…")
+    set_label(w, "lblWbNote", "查询中…")
+    gWbLast = act.wb_status(wb_uid(), wb_path())
+    set_edit(w, "edtWbReport", gWbLast)
+    set_label(w, "lblWbNote", gWbLast)
+    refresh_overview(w)
+}
+
+func do_wb_growth(UiWindow w) {
+    if wb_path() == "" { SDL3.toast("请先选择 WorkBuddy 账号"); return }
+    set_label(w, "lblWbAuto", "领取中…")
+    string rep = act.wb_growth(wb_uid(), wb_path())
+    set_edit(w, "edtWbReport", rep)
+    set_label(w, "lblWbNote", rep)
+    set_label(w, "lblWbAuto", act.wb_auto_text())
+}
+
+func toggle_on(UiWindow w, string id, bool def): bool {
+    var t = w.find(id)
+    if t is Toggle => tg { return tg.is_on() }
+    return def
+}
+
+func edit_text(UiWindow w, string id, string def): string {
+    var e = w.edit(id)
+    if e != null { return e.get_text() }
+    return def
+}
+
+func do_save_settings(UiWindow w) {
+    int mins = _int(edit_text(w, "edtWbPoll", "120"))
+    if mins < 1 { mins = 120 }
+    string rep = act.save_settings(
+        toggle_on(w, "tglTraeAuto", true), edit_text(w, "edtTraeTime", "00:05"),
+        toggle_on(w, "tglTraeRetry", true),
+        toggle_on(w, "tglWbAuto", true), edit_text(w, "edtWbTime", "00:05"),
+        toggle_on(w, "tglWbPoll", true), mins,
+        toggle_on(w, "tglTray", true), toggle_on(w, "tglAutostart", false))
+    set_label(w, "lblSetNote", rep)
+    refresh_overview(w)
+    SDL3.toast(rep)
+}
+
+func sign_all_now(UiWindow w): void {
+    set_label(w, "lblGlobalStatus", "正在签到…")
+    string rep = act.sign_all()
+    set_edit(w, "edtRecent", rep)
+    gTraeLast = "已完成全部签到"
+    gWbLast = "已完成全部签到"
+    refresh_overview(w)
+    set_label(w, "lblGlobalStatus", "全部签到完成")
+    SDL3.toast("全部签到完成")
+}
+
+func show_settings_page(UiWindow w): void {
+    set_page(w, "pageSettings")
+    refresh_settings(w)
+}
+
+func wb_all_now(UiWindow w): void {
+    set_label(w, "lblWbAuto", "全部签到中…")
+    string rep = act.wb_sign_all()
+    set_edit(w, "edtWbReport", rep)
+    set_label(w, "lblWbNote", rep)
+    set_label(w, "lblWbAuto", act.wb_auto_text())
+}
+
+func trae_account_for_sched(): Array[string] {
+    if gTraeBrand != "" and gTraeUser != "" { return [gTraeBrand, gTraeUser] }
+    if gTraeAccs.len() > 0 and gTraeAccs[0].len() >= 2 { return [gTraeAccs[0][0], gTraeAccs[0][1]] }
+    return []
+}
+
+main() {
+    SDL3.ttfInit()
+    SDL3.setTheme(SDL3.lightTheme())
+    var w = SDL3.load_ui("ui/main.ui")
+    if not w.win.ok { print("ui/main.ui 加载失败\n"); return }
+    gW = w
+    gCalFont = SDL3.acquireFontAuto(13.0)
+
+    var t = tcore.today_parts()
+    gCalY = t[0]
+    gCalM = t[1]
+    gSelDay = t[2]
+    set_label(w, "lblMonth", _str(gCalY) + "-" + pad2(gCalM))
+
+    w.bind({
+        "on_sign_all": guarded(w, "一键签到", func() { sign_all_now(w) }),
+        "on_nav_overview": guarded(w, "切到总览", func() { set_page(w, "pageOverview"); refresh_overview(w) }),
+        "on_nav_trae": guarded(w, "切到Trae页", func() { set_page(w, "pageTrae"); refresh_overview(w) }),
+        "on_nav_wb": guarded(w, "切到WB页", func() { set_page(w, "pageWb"); refresh_overview(w) }),
+        "on_nav_settings": guarded(w, "切到设置页", func() { set_page(w, "pageSettings"); refresh_settings(w) }),
+        "on_nav_log": guarded(w, "切到日志页", func() { set_page(w, "pageLog"); refresh_log(w) }),
+        "on_trae_sign": guarded(w, "Trae签到", func() { do_trae_sign(w) }),
+        "on_trae_status": guarded(w, "Trae查状态", func() { do_trae_status(w) }),
+        "on_trae_acc": guarded(w, "Trae选账号", func() {
+            var cb = w.combo("cbTraeAcc")
+            if cb != null { select_trae(w, cb.get_selected()) }
+        }),
+        "on_trae_regen": guarded(w, "更换设备号", func() {
+            if gTraeBrand == "" { return }
+            string rep = act.trae_regen(gTraeBrand, gTraeUser)
+            set_label(w, "lblTraeDevice", "设备号：" + tdev.get(gTraeBrand, gTraeUser))
+            SDL3.toast(rep)
+        }),
+        "on_trae_today": guarded(w, "回到今天", func() {
+            var n = tcore.today_parts()
+            gCalY = n[0]; gCalM = n[1]; gSelDay = n[2]
+            set_label(w, "lblMonth", _str(gCalY) + "-" + pad2(gCalM))
+            SDL3.requestRedraw()
+        }),
+        "on_trae_delete": guarded(w, "删除Trae账号", func() {
+            if gTraeBrand == "" { return }
+            string rep = act.trae_delete(gTraeBrand, gTraeUser)
+            SDL3.toast(rep)
+            refresh_accounts(w)
+            refresh_overview(w)
+        }),
+        "on_cal_prev": guarded(w, "上个月", func() {
+            var n = tcore.prev_month(gCalY, gCalM)
+            gCalY = n[0]; gCalM = n[1]
+            set_label(w, "lblMonth", _str(gCalY) + "-" + pad2(gCalM))
+            SDL3.requestRedraw()
+        }),
+        "on_cal_next": guarded(w, "下个月", func() {
+            var n = tcore.next_month(gCalY, gCalM)
+            gCalY = n[0]; gCalM = n[1]
+            set_label(w, "lblMonth", _str(gCalY) + "-" + pad2(gCalM))
+            SDL3.requestRedraw()
+        }),
+        "on_wb_sign": guarded(w, "WB签到", func() { do_wb_sign(w) }),
+        "on_wb_status": guarded(w, "WB查状态", func() { do_wb_status(w) }),
+        "on_wb_growth": guarded(w, "WB领成长", func() { do_wb_growth(w) }),
+        "on_wb_all": guarded(w, "WB全部签", func() { wb_all_now(w) }),
+        "on_wb_doctor": guarded(w, "WB检查凭据", func() {
+            string rep = act.wb_doctor(wb_path())
+            set_edit(w, "edtWbReport", rep)
+        }),
+        "on_wb_acc": guarded(w, "WB选账号", func() {
+            var cb = w.combo("cbWbAcc")
+            if cb != null { select_wb(w, cb.get_selected()) }
+        }),
+        "on_save_settings": guarded(w, "保存设置", func() { do_save_settings(w) }),
+        "on_log_filter": guarded(w, "日志筛选", func() {
+            var cb = w.combo("cbLogFilter")
+            int sel = if cb != null then cb.get_selected() else 0
+            gLogFilter = if sel == 1 then "Trae" else (if sel == 2 then "WorkBuddy" else "全部")
+            refresh_log(w)
+        }),
+        "on_log_refresh": guarded(w, "刷新日志", func() { refresh_log(w) })
+    })
+
+    var cv = w.canvas("cvTraeCal")
+    if cv != null {
+        cv.on_draw(func(Renderer r, float x, float y, float cw, float ch) {
+            try { draw_cal(r, x, y, cw, ch) } catch e { try { applog.write_error("日历绘制", err_msg(e)) } catch e2 { var _x = 1 } }
+        })
+        cv.on_click(func(float lx, float ly, int btn) {
+            try { cal_click(lx, ly) } catch e { report_error(w, "日历点击", e) }
+        })
+    }
+
+    // 无头自检：SIGNINHUB_SHOT=<png> [SIGNINHUB_SHOT_AT=8] 截图后退出（正常启动不受影响）
+    var shot = _env("SIGNINHUB_SHOT")
+    bool headless = shot != null and shot != ""
+
+    // ★ 启动状态检查：上一轮若异常退出/崩溃（last_state.txt 最后不是 IDLE）⇒ 把线索报出来
+    if not headless {
+        try {
+            string last = applog.read_last_state()
+            if last != "" and not last.has("| IDLE |") {
+                applog.write_error("上次异常退出", "上次运行未正常退出（可能崩溃）；最后状态：" + last)
+                applog.write("SignInHub", "上次运行未正常退出（可能崩溃）：" + last)
+                set_label(w, "lblGlobalStatus", "上次异常退出（详情见日志）")
+            }
+            applog.mark_state("ALIVE | 启动")
+        } catch e { var _x = 1 }
+    }
+
+    try {
+        refresh_accounts(w)
+        init_label_guards(w)
+        refresh_overview(w)
+        refresh_settings(w)
+        var logCb = w.combo("cbLogFilter")
+        if logCb != null {
+            logCb.set_items(["全部", "Trae", "WorkBuddy"])
+            logCb.set_selected(0)
+        }
+        refresh_log(w)
+        set_page(w, "pageOverview")
+        var shotPage = _env("SIGNINHUB_SHOT_PAGE")
+        if shotPage != null and shotPage != "" { set_page(w, shotPage) }
+    } catch e {
+        applog.write_error("启动初始化", err_msg(e))
+        print("[SignInHub][错误][启动初始化] " + err_msg(e) + "\n")
+        try { set_label(w, "lblGlobalStatus", "初始化出错（详情见日志）") } catch e2 { var _x = 1 }
+    }
+
+    bool trayOk = false
+    if not headless {
+        trayOk = tray.init(w.win,
+            guarded(w, "托盘签到", func() { sign_all_now(w) }),
+            guarded(w, "托盘设置", func() { show_settings_page(w) }))
+        scheduler.init(w.win, func():Array[string] {
+                           try { return trae_account_for_sched() } catch e {
+                               try { applog.write_error("取Trae账号", err_msg(e)) } catch e2 { var _x = 1 }
+                               return []
+                           }
+                       },
+                       guarded(w, "自动WB签到", func() { wb_all_now(w) }),
+                       guarded(w, "自动WB成长", func() { do_wb_growth(w) }),
+                       guarded(w, "自动刷新概览", func() { refresh_overview(w) }))
+        w.win.addTimer(100, func() {
+            try { tray.tick() } catch e { report_error(w, "托盘轮询", e) }
+        })
+    }
+
+    if headless {
+        int target = 8
+        var sa = _env("SIGNINHUB_SHOT_AT")
+        if sa != null { target = _int(sa) }
+        int frames = 0
+        w.win.setOverlay(func(Renderer r) {
+            frames += 1
+            if frames >= target {
+                var sz = w.win.getSize()
+                var px = r.readPixelsAt(0, 0, sz.w, sz.h)
+                if px != null { SDL3.saveImagePNG(px, shot) }
+                _exit(0)
+            }
+            SDL3.requestRedraw()
+        })
+    }
+
+    w.win.run(
+        func(Event e): bool {
+            if e.isQuit() { return false }
+            if e.isWindowClose() {
+                if trayOk and tcfg.settingsCloseToTray() {
+                    tray.show(false)
+                    w.win.cancelClose()
+                    return true
+                }
+                return false
+            }
+            return true
+        },
+        func(Renderer r) { r.clearColor(w.bg) }
+    )
+    tray.shutdown()
+    if not headless { try { applog.mark_state("IDLE | 正常退出") } catch e { var _x = 1 } }
+    SDL3.ttfQuit()
+}

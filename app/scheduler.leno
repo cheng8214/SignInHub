@@ -1,0 +1,47 @@
+// app/scheduler.leno —— 统一自动签到调度（Trae 用 tauto，WorkBuddy 用 wauto 判定）
+import "SDL3" as SDL3
+use SDL3.Window
+import "../lib/trae/trae_auto.leno" as tauto
+import "../lib/trae/trae_core.leno" as tcore
+import "../lib/wb/wb_auto.leno" as wauto
+import "actions.leno" as act
+import times
+
+func now_min(): int {
+    return _int(times.format(times.now(), "%H")) * 60 + _int(times.format(times.now(), "%M"))
+}
+
+func wb_tick(func():void onWbSign, func():void onWbGrowth, func():void onChanged): void {
+    var c = wauto.load_cfg()
+    var uid = wauto.current_uid()
+    if uid == "" { return }
+    var st = wauto.load_state_of(uid)
+    string today = tcore.today_str()
+    int nm = now_min()
+    if wauto.signin_due(c, st, today, nm) {
+        st.signed_date = today
+        st.last_poll_date = today
+        st.last_poll_min = nm
+        wauto.save_state_of(uid, st)
+        onWbSign()
+        onChanged()
+        return
+    }
+    if wauto.poll_due(c, st, today, nm) {
+        st.last_poll_date = today
+        st.last_poll_min = nm
+        wauto.save_state_of(uid, st)
+        onWbGrowth()
+        onChanged()
+    }
+}
+
+export func init(Window win, func():Array[string] traeAccount, func():void onWbSign,
+                 func():void onWbGrowth, func():void onChanged): void {
+    tauto.autoInit(win, func():Array[string] {
+        var a = traeAccount()
+        if a.len() < 2 { return [] }
+        return act.trae_claim_array(a[0], a[1])
+    }, onChanged)
+    win.addTimer(1000, func():void { wb_tick(onWbSign, onWbGrowth, onChanged) })
+}

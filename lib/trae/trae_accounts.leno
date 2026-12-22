@@ -1,0 +1,131 @@
+// trae_accounts.leno — ⑨ 账号持久化（登录态 15 天有效 ⇒ 客户端登出后仍可签）
+//
+// 为什么需要（2026-09-28 用户反馈）：`core.scan_accounts()` 只扫各品牌的 `storage.json` ——
+//   客户端一旦登出，那个账号就从列表里消失 ✗；而 token 是 15 天有效的 JWT，登出并不让它
+//   立刻失效 ⇒ 本工具把**见过的账号**（token/region）落盘到**自己的目录**，列表 = 在线扫描 ∪ 已保存。
+//   在线的账号每次启动都刷新落盘（token 重登会变 ⇒ 永远以在线扫描为准 ✓）。
+//
+// 落盘：`%APPDATA%\TraeSignLeno\accounts.json`（与 devices.json/history.json 同款**扁平**
+//   `string → string` 表 ✓ 只由本工具写 ⇒ 值恒为 string ⇒ `is Dict[string, string]` 恒成立 ✓；
+//   "为什么扁平"与"避开收窄那条早已不是理由"见 `trae_history.leno` 顶上 ✓）：
+//   key：`"<brand>|<user>|token"`  → token（JWT，敏感：只落自己的目录、绝不打印 ✓）
+//        `"<brand>|<user>|region"` → region（请求头 `X-User-Region` 用；可空串）
+//        `"<brand>|<user>|seen"`   → 最近一次**在线**见到的日期（2026-09-28）
+//        `"<brand>|<user>|hidden"` → 用户点「删除该账号」时那个 token 的 SHA-256（2026-12-20）
+//   枚举：扫 `|token` 结尾的键 ⇒ 去掉后缀即 `brand|user`（brand/user 不含 `|`，
+//   与 devices.json 的 key 约定同一假设 ✓）
+//
+// ★ 2026-12-20 为什么要 `hidden`：旧版「删除该账号」只删 `|token` 这条保存副本 ——
+//   用户实测（用户6834498633）：下拉框里**同时**有"在线扫描"和"（已保存）"两条同名账号，
+//   点了删除后在线那条还在，窗口一获焦 `scan_accounts_merged()` 又把它重新落盘 ⇒ 看起来
+//   "删不掉" ✗。现在删除 = 清掉保存副本 + 写 hidden 标记（记 token 的哈希，**不落第二份
+//   明文 token**）；`scan_accounts_merged()` 扫描时跳过被隐藏的账号。这样在线账号也能删。
+//   若用户之后在 Trae 客户端**重新登录**（token 变了）⇒ `save()` 比对哈希不一致就自动
+//   解除隐藏 ⇒ 账号自然回到列表，无需额外"恢复"入口 ✓。
+//
+// 安全：不打印 token；不改 Trae 的任何文件 ✓
+import jsons
+import files
+import dirs
+import strings
+import "Crypto" as crypto               // hidden 标记存 token 的 SHA-256（不重复落明文 ✓）
+import "trae_devices.leno" as dev        // 复用 devices_dir()（同一个数据目录 ✓）
+
+// 只存哈希，绝不把 token 明文再写一份到 hidden 键
+func token_hash(string token): string { return if token == "" then "" else crypto.sha256(token) }
+
+// 全部记录（扁平表）；文件不存在 / 结构不符 ⇒ null（与 devices.load_all 同口径 ✓）
+func load_all(): Dict[string, string]? {
+    var p = path()
+    if p == "" { return null }
+    if not files.exists(p) { return null }
+    if jsons.read_file(p) is Dict[string, string] => db { return db }
+    return null
+}
+
+export func path(): string {
+    var d = dev.devices_dir()
+    if d == "" { return "" }
+    return d + "\\accounts.json"
+}
+
+// 某账号是否被用户删掉（在线扫描 / 保存列表都要跳过 ✓）
+export func is_hidden(string brand, string user): bool {
+    return jsons.get_str(load_all(), brand + "|" + user + "|hidden", "") != ""
+}
+
+// 保存/刷新一个账号（upsert：保留其它账号 ✓）；seen = 最近在线日期（调用方传 core.today_str() ✓）
+// 2026-12-20：被 hidden 的账号，若 token 没变（还是用户删掉的那份）⇒ **不重新落盘** ✓；
+//   token 变了（重新登录）⇒ 清掉 hidden ⇒ 账号自动回到列表 ✓。
+export func save(string brand, string user, string token, string region, string seen): bool {
+    var p = path()
+    if p == "" { return false }
+    var d = dev.devices_dir()
+    if not dirs.is_dir(d) { dirs.mkdir_p(d) }
+    var db = load_all() ?? {}
+    var base = brand + "|" + user
+    var hidden_hash = jsons.get_str(db, base + "|hidden", "")
+    if hidden_hash != "" {
+        if token_hash(token) == hidden_hash { return false }
+        db.remove(base + "|hidden")
+    }
+    db[base + "|token"] = token
+    db[base + "|region"] = region
+    db[base + "|seen"] = seen
+    return jsons.write_file(p, db)
+}
+
+// 某账号的保存凭据 → [token, region]；没有 ⇒ ["", ""]
+export func get(string brand, string user): Array[string] {
+    var all = load_all()
+    var base = brand + "|" + user
+    return [jsons.get_str(all, base + "|token", ""), jsons.get_str(all, base + "|region", "")]
+}
+
+// 删除账号（GUI「删除该账号」用）⇒ true 表示这次真的删掉了；已删过 ⇒ false（幂等 ✓）
+// 2026-12-20：不再只删"保存副本"——在线扫描来的同名账号也要一并隐藏，否则窗口一获焦
+//   就被 `scan_accounts_merged()` 重新落盘，用户看到的是"删不掉" ✗。
+//   `token` 传**当前在线/已保存**的 token：hidden 只记它的 SHA-256，绝不落第二份明文 ✓；
+//   调用方不知道 token（传空）时写 "1"：永久隐藏，直到新 token 的 `save()` 来解除 ✓。
+// 只动 accounts.json：签到历史（history.json）与设备号（devices.json）都保留 ——
+//   历史是既成事实；设备号同账号重加时沿用更稳（风控按设备号，换新号反而易撞 9074 ✓）
+export func remove(string brand, string user, string token = ""): bool {
+    var p = path()
+    if p == "" { return false }
+    var db = load_all() ?? {}
+    var base = brand + "|" + user
+    var saved = jsons.get_str(db, base + "|token", "")
+    var old_hidden = jsons.get_str(db, base + "|hidden", "")
+    if saved == "" and old_hidden != "" { return false }
+    if token == "" { token = saved }
+    db.remove(base + "|token")
+    db.remove(base + "|region")
+    db.remove(base + "|seen")
+    var h = token_hash(token)
+    if h == "" { h = "1" }
+    db[base + "|hidden"] = h
+    return jsons.write_file(p, db)
+}
+
+// 全部已保存账号 → Array[[brand, user, token, region]]（顺序 = 文件键序 ✓）
+export func all_accounts(): Array[Array[string]] {
+    Array[Array[string]] out = []
+    var all = load_all()
+    var ks = jsons.keys(all)
+    for ks to k {
+        // 只认 "|token" 结尾的键（每个账号恰好一条 ✓）；base = "brand|user"
+        if not strings.ends_with(k, "|token") { continue }
+        var base = strings.slice(k, 0, (k.len() - 6) - 1)
+        var brand = ""
+        var user = ""
+        // 第一个 "|" 切 brand / user（brand 是固定三个品牌名，不含 "|" ✓）
+        int cut = strings.find(base, "|")
+        if cut < 0 { continue }
+        brand = strings.slice(base, 0, cut - 1)
+        user = strings.slice(base, cut + 1, base.len())
+        var token = jsons.get_str(all, k, "")
+        if token == "" { continue }
+        out.add([brand, user, token, jsons.get_str(all, base + "|region", "")])
+    }
+    return out
+}

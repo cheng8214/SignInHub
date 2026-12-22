@@ -1,0 +1,9 @@
+{
+  "kind": "lenoide.workspace",
+  "version": 1,
+  "name": "SignInHub",
+  "entry": "main.leno",
+  "windows": [
+    "ui/main.ui"
+  ]
+}

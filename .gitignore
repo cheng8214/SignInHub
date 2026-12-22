@@ -1,0 +1,8 @@
+# Leno 编译缓存（各目录下的 .lenocache / .lenocache_lsp）
+.lenocache/
+.lenocache_lsp/
+
+# 构建产物
+dist/
+*.lenb
+*.exe

@@ -1,0 +1,1115 @@
+{
+  "title": "SignInHub · 每日签到中心",
+  "w": 1000,
+  "h": 720,
+  "bg": "#F4F7FB",
+  "resizable": true,
+  "min_w": 900,
+  "min_h": 620,
+  "children": [
+    {
+      "id": "header",
+      "type": "Panel",
+      "x": 0,
+      "y": 0,
+      "w": 1000,
+      "h": 64,
+      "bg_color": "#111827",
+      "radius": 0,
+      "border": false
+    },
+    {
+      "id": "logoBox",
+      "type": "Panel",
+      "x": 20,
+      "y": 16,
+      "w": 32,
+      "h": 32,
+      "bg_color": "#6366F1",
+      "radius": 8,
+      "border": false
+    },
+    {
+      "id": "lblLogo",
+      "type": "Label",
+      "x": 20,
+      "y": 20,
+      "w": 32,
+      "h": 26,
+      "text": "SI",
+      "font_size": 12,
+      "font_style": 1,
+      "text_color": "#FFFFFF",
+      "align": 1
+    },
+    {
+      "id": "lblTitle",
+      "type": "Label",
+      "x": 64,
+      "y": 12,
+      "w": 300,
+      "h": 26,
+      "text": "SignInHub",
+      "font_size": 18,
+      "font_style": 1,
+      "text_color": "#FFFFFF"
+    },
+    {
+      "id": "lblSubtitle",
+      "type": "Label",
+      "x": 64,
+      "y": 38,
+      "w": 360,
+      "h": 20,
+      "text": "Trae + WorkBuddy 签到中心",
+      "font_size": 12,
+      "text_color": "#9CA3AF"
+    },
+    {
+      "id": "lblGlobalStatus",
+      "type": "Label",
+      "x": 470,
+      "y": 22,
+      "w": 300,
+      "h": 24,
+      "text": "状态：准备就绪",
+      "font_size": 13,
+      "text_color": "#D1D5DB"
+    },
+    {
+      "id": "btnSignAll",
+      "type": "Button",
+      "x": 800,
+      "y": 15,
+      "w": 176,
+      "h": 34,
+      "text": "一键签到（全部）",
+      "style": "primary",
+      "on": {
+        "click": "on_sign_all"
+      }
+    },
+    {
+      "id": "nav",
+      "type": "Panel",
+      "x": 0,
+      "y": 64,
+      "w": 180,
+      "h": 656,
+      "bg_color": "#FFFFFF",
+      "radius": 0,
+      "border": false
+    },
+    {
+      "id": "navOverview",
+      "type": "Button",
+      "x": 12,
+      "y": 84,
+      "w": 156,
+      "h": 40,
+      "text": "总览",
+      "style": "primary",
+      "on": {
+        "click": "on_nav_overview"
+      },
+      "bg_color": "#4F46E5",
+      "text_color": "#FFFFFF"
+    },
+    {
+      "id": "navTrae",
+      "type": "Button",
+      "x": 12,
+      "y": 134,
+      "w": 156,
+      "h": 40,
+      "text": "Trae 签到",
+      "on": {
+        "click": "on_nav_trae"
+      },
+      "bg_color": "#FFFFFF",
+      "text_color": "#374151"
+    },
+    {
+      "id": "navWb",
+      "type": "Button",
+      "x": 12,
+      "y": 184,
+      "w": 156,
+      "h": 40,
+      "text": "WorkBuddy 签到",
+      "on": {
+        "click": "on_nav_wb"
+      },
+      "bg_color": "#FFFFFF",
+      "text_color": "#374151"
+    },
+    {
+      "id": "navSettings",
+      "type": "Button",
+      "x": 12,
+      "y": 234,
+      "w": 156,
+      "h": 40,
+      "text": "设置",
+      "on": {
+        "click": "on_nav_settings"
+      },
+      "bg_color": "#FFFFFF",
+      "text_color": "#374151"
+    },
+    {
+      "id": "navLog",
+      "type": "Button",
+      "x": 12,
+      "y": 284,
+      "w": 156,
+      "h": 40,
+      "text": "日志",
+      "on": {
+        "click": "on_nav_log"
+      },
+      "bg_color": "#FFFFFF",
+      "text_color": "#374151"
+    },
+    {
+      "id": "lblNavHint",
+      "type": "Label",
+      "x": 16,
+      "y": 360,
+      "w": 150,
+      "h": 120,
+      "text": "账号与历史沿用原有目录：\n\n%APPDATA%\\TraeSignLeno\n%APPDATA%\\LenoWorkBuddy",
+      "font_size": 11,
+      "text_color": "#6B7280"
+    },
+    {
+      "id": "lblFooter",
+      "type": "Label",
+      "x": 16,
+      "y": 680,
+      "w": 150,
+      "h": 24,
+      "text": "SignInHub v0.1.0",
+      "font_size": 11,
+      "text_color": "#9CA3AF"
+    },
+    {
+      "id": "pageOverview",
+      "type": "Panel",
+      "x": 196,
+      "y": 84,
+      "w": 784,
+      "h": 612,
+      "bg_color": "#F4F7FB",
+      "radius": 0,
+      "border": false,
+      "children": [
+        {
+          "id": "lblOvTitle",
+          "type": "Label",
+          "x": 216,
+          "y": 96,
+          "w": 400,
+          "h": 30,
+          "text": "今日概览",
+          "font_size": 20,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "lblOvDate",
+          "type": "Label",
+          "x": 660,
+          "y": 102,
+          "w": 300,
+          "h": 24,
+          "text": "",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "cardTrae",
+          "type": "Card",
+          "x": 216,
+          "y": 140,
+          "w": 358,
+          "h": 190,
+          "bg_color": "#FFFFFF",
+          "radius": 14,
+          "text": "Trae 签到"
+        },
+        {
+          "id": "lblOvTraeCardTitle",
+          "type": "Label",
+          "x": 236,
+          "y": 154,
+          "w": 320,
+          "h": 24,
+          "text": "Trae 签到",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "lblTraeStatus",
+          "type": "Label",
+          "x": 236,
+          "y": 186,
+          "w": 320,
+          "h": 28,
+          "text": "状态：待查询",
+          "font_size": 12,
+          "font_style": 0,
+          "text_color": "#111827",
+          "truncate": 1,
+          "max_w": 318
+        },
+        {
+          "id": "lblTraeAccounts",
+          "type": "Label",
+          "x": 236,
+          "y": 220,
+          "w": 320,
+          "h": 24,
+          "text": "账号：0",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblTraeLast",
+          "type": "Label",
+          "x": 236,
+          "y": 248,
+          "w": 320,
+          "h": 40,
+          "text": "最近：—",
+          "font_size": 12,
+          "text_color": "#6B7280",
+          "truncate": 1,
+          "max_w": 318
+        },
+        {
+          "id": "btnOvTraeSign",
+          "type": "Button",
+          "x": 236,
+          "y": 292,
+          "w": 150,
+          "h": 30,
+          "text": "签到",
+          "on": {
+            "click": "on_trae_sign"
+          }
+        },
+        {
+          "id": "btnOvTraeStatus",
+          "type": "Button",
+          "x": 396,
+          "y": 292,
+          "w": 150,
+          "h": 30,
+          "text": "查状态",
+          "on": {
+            "click": "on_trae_status"
+          }
+        },
+        {
+          "id": "cardWb",
+          "type": "Card",
+          "x": 602,
+          "y": 140,
+          "w": 358,
+          "h": 190,
+          "bg_color": "#FFFFFF",
+          "radius": 14,
+          "text": "WorkBuddy 签到"
+        },
+        {
+          "id": "lblOvWbCardTitle",
+          "type": "Label",
+          "x": 622,
+          "y": 154,
+          "w": 320,
+          "h": 24,
+          "text": "WorkBuddy 签到",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "lblWbStatus",
+          "type": "Label",
+          "x": 624,
+          "y": 186,
+          "w": 320,
+          "h": 28,
+          "text": "状态：待查询",
+          "font_size": 12,
+          "font_style": 0,
+          "text_color": "#111827",
+          "truncate": 1,
+          "max_w": 318
+        },
+        {
+          "id": "lblWbAccounts",
+          "type": "Label",
+          "x": 622,
+          "y": 220,
+          "w": 320,
+          "h": 24,
+          "text": "账号：0",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblWbLast",
+          "type": "Label",
+          "x": 622,
+          "y": 248,
+          "w": 320,
+          "h": 40,
+          "text": "最近：—",
+          "font_size": 12,
+          "text_color": "#6B7280",
+          "truncate": 1,
+          "max_w": 318
+        },
+        {
+          "id": "btnOvWbSign",
+          "type": "Button",
+          "x": 622,
+          "y": 292,
+          "w": 150,
+          "h": 30,
+          "text": "签到",
+          "on": {
+            "click": "on_wb_sign"
+          }
+        },
+        {
+          "id": "btnOvWbStatus",
+          "type": "Button",
+          "x": 782,
+          "y": 292,
+          "w": 150,
+          "h": 30,
+          "text": "查状态",
+          "on": {
+            "click": "on_wb_status"
+          }
+        },
+        {
+          "id": "lblRecent",
+          "type": "Label",
+          "x": 216,
+          "y": 372,
+          "w": 400,
+          "h": 24,
+          "text": "最近动作",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "edtRecent",
+          "type": "Edit",
+          "x": 220,
+          "y": 404,
+          "w": 744,
+          "h": 276,
+          "multiline": true,
+          "readonly": true,
+          "wordWrap": true,
+          "bg_color": "#FFFFFF",
+          "border": true,
+          "border_color": "#E5E7EB",
+          "font_size": 12,
+          "text": ""
+        }
+      ]
+    },
+    {
+      "id": "pageTrae",
+      "type": "Panel",
+      "x": 196,
+      "y": 84,
+      "w": 784,
+      "h": 612,
+      "bg_color": "#F4F7FB",
+      "radius": 0,
+      "border": false,
+      "visible": false,
+      "children": [
+        {
+          "id": "lblTraeTitle",
+          "type": "Label",
+          "x": 216,
+          "y": 96,
+          "w": 300,
+          "h": 30,
+          "text": "Trae 签到",
+          "font_size": 20,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "cbTraeAcc",
+          "type": "ComboBox",
+          "x": 216,
+          "y": 140,
+          "w": 330,
+          "h": 34,
+          "items": [],
+          "on": {
+            "change": "on_trae_acc"
+          }
+        },
+        {
+          "id": "lblTraeDevice",
+          "type": "Label",
+          "x": 560,
+          "y": 146,
+          "w": 360,
+          "h": 24,
+          "text": "设备号：—",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblTraeBadge",
+          "type": "Label",
+          "x": 216,
+          "y": 184,
+          "w": 360,
+          "h": 28,
+          "text": "今日：待查询",
+          "font_size": 15,
+          "font_style": 1,
+          "text_color": "#111827",
+          "truncate": 1,
+          "max_w": 360
+        },
+        {
+          "id": "lblTraeScore",
+          "type": "Label",
+          "x": 590,
+          "y": 184,
+          "w": 330,
+          "h": 28,
+          "text": "积分：—",
+          "font_size": 13,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "btnTraeSign",
+          "type": "Button",
+          "x": 216,
+          "y": 226,
+          "w": 132,
+          "h": 32,
+          "text": "立即签到",
+          "style": "primary",
+          "on": {
+            "click": "on_trae_sign"
+          }
+        },
+        {
+          "id": "btnTraeRefresh",
+          "type": "Button",
+          "x": 358,
+          "y": 226,
+          "w": 120,
+          "h": 32,
+          "text": "刷新状态",
+          "on": {
+            "click": "on_trae_status"
+          }
+        },
+        {
+          "id": "btnTraeRegen",
+          "type": "Button",
+          "x": 488,
+          "y": 226,
+          "w": 130,
+          "h": 32,
+          "text": "更换设备号",
+          "on": {
+            "click": "on_trae_regen"
+          }
+        },
+        {
+          "id": "btnTraeToday",
+          "type": "Button",
+          "x": 628,
+          "y": 226,
+          "w": 110,
+          "h": 32,
+          "text": "回到今天",
+          "on": {
+            "click": "on_trae_today"
+          }
+        },
+        {
+          "id": "btnTraeDel",
+          "type": "Button",
+          "x": 748,
+          "y": 226,
+          "w": 132,
+          "h": 32,
+          "text": "删除该账号",
+          "on": {
+            "click": "on_trae_delete"
+          }
+        },
+        {
+          "id": "cvTraeCal",
+          "type": "Canvas",
+          "x": 216,
+          "y": 274,
+          "w": 500,
+          "h": 320,
+          "bg_color": "#FFFFFF"
+        },
+        {
+          "id": "lblMonth",
+          "type": "Label",
+          "x": 736,
+          "y": 280,
+          "w": 144,
+          "h": 24,
+          "text": "",
+          "font_size": 12,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "btnCalPrev",
+          "type": "Button",
+          "x": 736,
+          "y": 312,
+          "w": 64,
+          "h": 28,
+          "text": "<",
+          "on": {
+            "click": "on_cal_prev"
+          }
+        },
+        {
+          "id": "btnCalNext",
+          "type": "Button",
+          "x": 816,
+          "y": 312,
+          "w": 64,
+          "h": 28,
+          "text": ">",
+          "on": {
+            "click": "on_cal_next"
+          }
+        },
+        {
+          "id": "lblCalLegend",
+          "type": "Label",
+          "x": 736,
+          "y": 352,
+          "w": 144,
+          "h": 70,
+          "text": "绿色：已签到\n黄色：有记录未成功\n蓝框：今天",
+          "font_size": 11,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "edtTraeDay",
+          "type": "Edit",
+          "x": 736,
+          "y": 430,
+          "w": 144,
+          "h": 164,
+          "multiline": true,
+          "readonly": true,
+          "wordWrap": true,
+          "bg_color": "#FFFFFF",
+          "font_size": 11,
+          "text": "点日历格子看当天记录"
+        },
+        {
+          "id": "lblTraeAuto",
+          "type": "Label",
+          "x": 216,
+          "y": 610,
+          "w": 660,
+          "h": 24,
+          "text": "自动签到：—",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblTraeNote",
+          "type": "Label",
+          "x": 216,
+          "y": 640,
+          "w": 660,
+          "h": 24,
+          "text": "最近：—",
+          "font_size": 12,
+          "text_color": "#6B7280",
+          "wrap": true,
+          "wrap_w": 660
+        }
+      ]
+    },
+    {
+      "id": "pageWb",
+      "type": "Panel",
+      "x": 196,
+      "y": 84,
+      "w": 784,
+      "h": 612,
+      "bg_color": "#F4F7FB",
+      "radius": 0,
+      "border": false,
+      "visible": false,
+      "children": [
+        {
+          "id": "lblWbTitle",
+          "type": "Label",
+          "x": 216,
+          "y": 96,
+          "w": 300,
+          "h": 30,
+          "text": "WorkBuddy 签到",
+          "font_size": 20,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "cbWbAcc",
+          "type": "ComboBox",
+          "x": 216,
+          "y": 140,
+          "w": 330,
+          "h": 34,
+          "items": [],
+          "on": {
+            "change": "on_wb_acc"
+          }
+        },
+        {
+          "id": "lblWbMode",
+          "type": "Label",
+          "x": 560,
+          "y": 146,
+          "w": 360,
+          "h": 24,
+          "text": "凭据模式：—",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblWbBadge",
+          "type": "Label",
+          "x": 216,
+          "y": 184,
+          "w": 360,
+          "h": 28,
+          "text": "今日：待查询",
+          "font_size": 15,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "lblWbStats",
+          "type": "Label",
+          "x": 590,
+          "y": 184,
+          "w": 330,
+          "h": 28,
+          "text": "连签 — · 累计 — · 能量 —",
+          "font_size": 13,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "btnWbSign",
+          "type": "Button",
+          "x": 216,
+          "y": 226,
+          "w": 132,
+          "h": 32,
+          "text": "立即签到",
+          "style": "primary",
+          "on": {
+            "click": "on_wb_sign"
+          }
+        },
+        {
+          "id": "btnWbStatus",
+          "type": "Button",
+          "x": 358,
+          "y": 226,
+          "w": 120,
+          "h": 32,
+          "text": "查状态",
+          "on": {
+            "click": "on_wb_status"
+          }
+        },
+        {
+          "id": "btnWbGrowth",
+          "type": "Button",
+          "x": 488,
+          "y": 226,
+          "w": 130,
+          "h": 32,
+          "text": "领成长奖励",
+          "on": {
+            "click": "on_wb_growth"
+          }
+        },
+        {
+          "id": "btnWbAll",
+          "type": "Button",
+          "x": 628,
+          "y": 226,
+          "w": 110,
+          "h": 32,
+          "text": "全部签一遍",
+          "on": {
+            "click": "on_wb_all"
+          }
+        },
+        {
+          "id": "btnWbDoctor",
+          "type": "Button",
+          "x": 748,
+          "y": 226,
+          "w": 132,
+          "h": 32,
+          "text": "检查凭据",
+          "on": {
+            "click": "on_wb_doctor"
+          }
+        },
+        {
+          "id": "edtWbReport",
+          "type": "Edit",
+          "x": 216,
+          "y": 274,
+          "w": 664,
+          "h": 320,
+          "multiline": true,
+          "readonly": true,
+          "wordWrap": true,
+          "bg_color": "#FFFFFF",
+          "font_size": 12,
+          "text": ""
+        },
+        {
+          "id": "lblWbAuto",
+          "type": "Label",
+          "x": 216,
+          "y": 610,
+          "w": 660,
+          "h": 24,
+          "text": "自动签到：—",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblWbNote",
+          "type": "Label",
+          "x": 216,
+          "y": 640,
+          "w": 660,
+          "h": 24,
+          "text": "最近：—",
+          "font_size": 12,
+          "text_color": "#6B7280",
+          "truncate": 1,
+          "max_w": 660
+        }
+      ]
+    },
+    {
+      "id": "pageSettings",
+      "type": "Panel",
+      "x": 196,
+      "y": 84,
+      "w": 784,
+      "h": 612,
+      "bg_color": "#F4F7FB",
+      "radius": 0,
+      "border": false,
+      "visible": false,
+      "children": [
+        {
+          "id": "lblSetTitle",
+          "type": "Label",
+          "x": 216,
+          "y": 96,
+          "w": 400,
+          "h": 30,
+          "text": "设置",
+          "font_size": 20,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "lblSetTrae",
+          "type": "Label",
+          "x": 216,
+          "y": 146,
+          "w": 300,
+          "h": 24,
+          "text": "Trae 自动签到",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "tglTraeAuto",
+          "type": "Toggle",
+          "x": 216,
+          "y": 180,
+          "w": 62,
+          "h": 28,
+          "on": true
+        },
+        {
+          "id": "edtTraeTime",
+          "type": "Edit",
+          "x": 286,
+          "y": 180,
+          "w": 100,
+          "h": 30,
+          "text": "00:05",
+          "font_size": 13
+        },
+        {
+          "id": "lblTraeTimeHint",
+          "type": "Label",
+          "x": 396,
+          "y": 184,
+          "w": 300,
+          "h": 24,
+          "text": "触发时间 HH:MM，失败后 1/15/30/60/120 分钟重试",
+          "font_size": 11,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblSetWb",
+          "type": "Label",
+          "x": 216,
+          "y": 232,
+          "w": 300,
+          "h": 24,
+          "text": "WorkBuddy 自动签到",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "tglWbAuto",
+          "type": "Toggle",
+          "x": 216,
+          "y": 266,
+          "w": 62,
+          "h": 28,
+          "on": true
+        },
+        {
+          "id": "edtWbTime",
+          "type": "Edit",
+          "x": 286,
+          "y": 266,
+          "w": 100,
+          "h": 30,
+          "text": "00:05",
+          "font_size": 13
+        },
+        {
+          "id": "tglWbPoll",
+          "type": "Toggle",
+          "x": 406,
+          "y": 266,
+          "w": 62,
+          "h": 28,
+          "on": true
+        },
+        {
+          "id": "edtWbPoll",
+          "type": "Edit",
+          "x": 476,
+          "y": 266,
+          "w": 80,
+          "h": 30,
+          "text": "120",
+          "font_size": 13
+        },
+        {
+          "id": "lblWbPollHint",
+          "type": "Label",
+          "x": 566,
+          "y": 270,
+          "w": 300,
+          "h": 24,
+          "text": "成长中心轮询间隔（分钟）",
+          "font_size": 11,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "lblSetCommon",
+          "type": "Label",
+          "x": 216,
+          "y": 318,
+          "w": 300,
+          "h": 24,
+          "text": "通用",
+          "font_size": 14,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "tglTray",
+          "type": "Toggle",
+          "x": 216,
+          "y": 352,
+          "w": 62,
+          "h": 28,
+          "on": true
+        },
+        {
+          "id": "lblTrayHint",
+          "type": "Label",
+          "x": 286,
+          "y": 356,
+          "w": 300,
+          "h": 24,
+          "text": "关闭窗口时收进托盘（仍继续签到）",
+          "font_size": 11,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "tglAutostart",
+          "type": "Toggle",
+          "x": 216,
+          "y": 394,
+          "w": 62,
+          "h": 28,
+          "on": false
+        },
+        {
+          "id": "lblAutostartHint",
+          "type": "Label",
+          "x": 286,
+          "y": 398,
+          "w": 300,
+          "h": 24,
+          "text": "开机自启动",
+          "font_size": 11,
+          "text_color": "#6B7280"
+        },
+        {
+          "id": "btnSaveSettings",
+          "type": "Button",
+          "x": 216,
+          "y": 450,
+          "w": 160,
+          "h": 36,
+          "text": "保存设置",
+          "style": "primary",
+          "on": {
+            "click": "on_save_settings"
+          }
+        },
+        {
+          "id": "lblSetNote",
+          "type": "Label",
+          "x": 216,
+          "y": 500,
+          "w": 690,
+          "h": 48,
+          "text": "说明：签到凭据只在本地读取，不外传；token 在日志中会被脱敏。",
+          "font_size": 12,
+          "text_color": "#6B7280"
+        }
+      ]
+    },
+    {
+      "id": "pageLog",
+      "type": "Panel",
+      "x": 196,
+      "y": 84,
+      "w": 784,
+      "h": 612,
+      "bg_color": "#F4F7FB",
+      "radius": 0,
+      "border": false,
+      "visible": false,
+      "children": [
+        {
+          "id": "lblLogTitle",
+          "type": "Label",
+          "x": 216,
+          "y": 96,
+          "w": 300,
+          "h": 30,
+          "text": "日志",
+          "font_size": 20,
+          "font_style": 1,
+          "text_color": "#111827"
+        },
+        {
+          "id": "cbLogFilter",
+          "type": "ComboBox",
+          "x": 216,
+          "y": 140,
+          "w": 180,
+          "h": 32,
+          "items": [
+            "全部",
+            "Trae",
+            "WorkBuddy"
+          ],
+          "on": {
+            "change": "on_log_filter"
+          }
+        },
+        {
+          "id": "btnLogRefresh",
+          "type": "Button",
+          "x": 408,
+          "y": 140,
+          "w": 120,
+          "h": 32,
+          "text": "刷新",
+          "on": {
+            "click": "on_log_refresh"
+          }
+        },
+        {
+          "id": "edtLog",
+          "type": "Edit",
+          "x": 216,
+          "y": 186,
+          "w": 744,
+          "h": 480,
+          "multiline": true,
+          "readonly": true,
+          "wordWrap": false,
+          "bg_color": "#FFFFFF",
+          "font_size": 12,
+          "text": ""
+        }
+      ]
+    },
+    {
+      "id": "ctrl91",
+      "type": "Label",
+      "text": "文本",
+      "x": 404,
+      "y": 0,
+      "w": 122,
+      "h": 104
+    }
+  ],
+  "titlebar": true,
+  "titlebar_show_maximize": false
+}

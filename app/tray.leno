@@ -1,0 +1,93 @@
+// app/tray.leno —— 统一托盘（一个图标管两个服务），2026-12-21
+import "SDL3" as SDL3
+use SDL3.(Window, Tray, PopMenu)
+import dirs
+
+Window? gWin = null
+Tray? gTray = null
+PopMenu? gMenu = null
+Ptr[u8] gIcon = null
+var gOnSignAll = func() { }
+var gOnSettings = func() { }
+bool gInited = false
+bool gVisible = true
+int gActToggle = 0, gActSign = 0, gActSettings = 0, gActQuit = 0
+
+func icon_path(string name): string {
+    return dirs.join(dirs.join(dirs.res_dir(), "images"), name)
+}
+
+export func init(Window win, func():void onSignAll, func():void onSettings): bool {
+    gWin = win
+    gOnSignAll = onSignAll
+    gOnSettings = onSettings
+    gIcon = SDL3.loadImage(icon_path("tray_icon.png"))
+    Tray? t = SDL3.createTray({icon: gIcon, tooltip: "SignInHub · 每日签到中心"})
+    if t == null { return false }
+    gTray = t
+    SDL3.interceptTrayClick()
+
+    PopMenu? pm = SDL3.createPopMenu({font_size: 14.0})
+    if pm == null or not pm.ok() { return false }
+    gMenu = pm
+    pm.addItem("显示 / 隐藏窗口", icon_path("tray_icon.png"), func() { gActToggle = 1 })
+    pm.addItem("立即签到（全部）", icon_path("check.png"), func() { gActSign = 1 })
+    pm.addItem("设置", icon_path("settings.png"), func() { gActSettings = 1 })
+    pm.addSeparator()
+    pm.addItem("退出", icon_path("exit.png"), func() { gActQuit = 1 })
+    gInited = true
+    return true
+}
+
+export func show(bool v): void {
+    gVisible = v
+    var w = gWin
+    if w != null {
+        if v { w.show(); w.raise() } else { w.hide() }
+    }
+    var m = gMenu
+    if m != null and not v { m.hide() }
+}
+
+export func visible(): bool { return gVisible }
+
+export func set_tip(string text): void {
+    var t = gTray
+    if t != null { t.setTooltip("SignInHub · " + text) }
+}
+
+func open_menu(int x, int y): void {
+    var m = gMenu
+    if m == null { return }
+    m.setText(0, if gVisible then "隐藏窗口" else "显示窗口")
+    m.showAt(x, y)
+}
+
+export func tick(): void {
+    if not gInited { return }
+    var tp = SDL3.pollTrayClick()
+    if tp.len() >= 3 {
+        if _int(tp[2]) == 2 { open_menu(_int(tp[0]), _int(tp[1])) }
+        else { gActToggle = 1 }
+    }
+    var m = gMenu
+    if m != null { m.poll() }
+
+    if gActToggle != 0 { gActToggle = 0; show(not gVisible) }
+    if gActSign != 0 { gActSign = 0; gOnSignAll() }
+    if gActSettings != 0 {
+        gActSettings = 0
+        show(true)
+        gOnSettings()
+    }
+    if gActQuit != 0 { gActQuit = 0; SDL3.requestExit() }
+}
+
+export func shutdown(): void {
+    var t = gTray
+    if t != null { t.destroy() }
+    var m = gMenu
+    if m != null { m.destroy() }
+    if gIcon != null { SDL3.destroySurface(gIcon); gIcon = null }
+    gInited = false
+}

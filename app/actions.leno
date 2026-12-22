@@ -1,0 +1,250 @@
+// app/actions.leno —— SignInHub 业务动作（复用两边内核，不碰 UI 控件）
+// 所有对外函数返回给人看的 string，方便 UI 直接塞进 Status/Report。
+import "../lib/trae/trae_core.leno" as tcore
+import "../lib/trae/trae_accounts.leno" as tacc
+import "../lib/trae/trae_devices.leno" as tdev
+import "../lib/trae/trae_history.leno" as thist
+import "../lib/trae/trae_auto.leno" as tauto
+import "../lib/trae/trae_settings.leno" as tcfg
+import "../lib/wb/wb_auth.leno" as wauth
+import "../lib/wb/wb_checkin.leno" as wcheckin
+import "../lib/wb/wb_growth.leno" as wgrowth
+import "../lib/wb/wb_auto.leno" as wauto
+import "WebNet" as web
+use web.HttpClient
+import "log_view.leno" as applog
+import jsons
+import times
+import strings
+import dirs
+import "Sys" as Sys
+
+func has_acc(Array[Array[string]] list, string brand, string user): bool {
+    for list to a {
+        if a.len() >= 2 and a[0] == brand and a[1] == user { return true }
+    }
+    return false
+}
+
+// [brand, user] 列表：在线扫描 ∪ 已保存（在线优先，不重复）
+// ★ 2026-12-22：用户点过「删除该账号」的账号（tacc.is_hidden）**两个来源都要跳过** ——
+//   旧版只把删除写进 accounts.json 的 hidden 标记，但这里重新扫描时完全没读 hidden ⇒
+//   在线那条（storage.json 里还在）和已保存那条都会重新进列表，用户实测「删除后账号还在」✗。
+//   hidden 是删除状态的单一事实来源：被删的账号只要 token 没变（还是删掉那份）就一律不进列表；
+//   用户重新登录（token 变了）时 tacc.save() 会自动清掉 hidden ⇒ 账号自然回来 ✓。
+export func trae_accounts(): Array[Array[string]] {
+    Array[Array[string]] out = []
+    var online = tcore.scan_accounts()
+    for online to a {
+        if a.len() >= 2 and a[0] != "" and a[1] != "" and not tacc.is_hidden(a[0], a[1])
+           and not has_acc(out, a[0], a[1]) {
+            out.add([a[0], a[1]])
+        }
+    }
+    var saved = tacc.all_accounts()
+    for saved to a {
+        if a.len() >= 2 and not tacc.is_hidden(a[0], a[1]) and not has_acc(out, a[0], a[1]) { out.add([a[0], a[1]]) }
+    }
+    return out
+}
+
+// [token, region, dcId]；在线优先，登出账号回退到已保存 token
+func trae_token(string brand, string user): Array[string] {
+    var acc = tcore.load_account(brand)
+    if acc.len() >= 5 and acc[1] == user and acc[2] != "" {
+        return [acc[2], acc[3], acc[4]]
+    }
+    var saved = tacc.get(brand, user)
+    return [saved[0], saved[1], ""]
+}
+
+func trae_conn(string brand, string user, string token, string region, string aha): Array[any] {
+    var ed = tdev.ensure(brand, user, aha)
+    string dc = ed[0]
+    var st = tcore.fetch_status_retry(token, dc, region, tcore.MAX_TRY_9074)
+    string real = tcore.st_device(st)
+    if real != "" and real != dc {
+        tdev.set(brand, user, real)
+        dc = real
+    }
+    return [st, dc]
+}
+
+export func trae_status(string brand, string user): string {
+    var tk = trae_token(brand, user)
+    if tk[0] == "" { return "没有可用凭据，请先在 Trae 客户端登录" }
+    var c = trae_conn(brand, user, tk[0], tk[1], tk[2])
+    var st = c[0] as Array[string]
+    if not tcore.st_ok(st) {
+        return "查询失败：" + tcore.st_err(st) + " " + tcore.st_http_err(st)
+    }
+    string who = brand + " / " + user
+    applog.write("Trae", who + " | 状态 | " + (if tcore.st_checked(st) then "已签到" else "未签到"))
+    return (if tcore.st_checked(st) then "今日已签到" else "今日未签到") +
+           " · " + tcore.st_score_text(st) + " · " + tcore.st_msg(st)
+}
+
+// 给 Trae 自动调度器用：返回 do_claim 的 7+ 槽结果（空数组 = 本次不提交）。
+export func trae_claim_array(string brand, string user): Array[string] {
+    var tk = trae_token(brand, user)
+    if tk[0] == "" { return [] }
+    var c = trae_conn(brand, user, tk[0], tk[1], tk[2])
+    var st = c[0] as Array[string]
+    if tcore.st_checked(st) { return [] }
+    string dc = _str(c[1])
+    return tcore.do_claim_retry(tk[0], dc, tk[1], tcore.MAX_TRY_9074)
+}
+
+export func trae_sign(string brand, string user): string {
+    var tk = trae_token(brand, user)
+    if tk[0] == "" { return "没有可用凭据，请先在 Trae 客户端登录" }
+    var c = trae_conn(brand, user, tk[0], tk[1], tk[2])
+    var st = c[0] as Array[string]
+    string dc = _str(c[1])
+    string day = tcore.today_str()
+    if tcore.st_checked(st) {
+        thist.mark(brand, user, day, true, tcore.st_base(st), tcore.st_extra(st), "already")
+        return "今日已签到（服务端），没有重复提交"
+    }
+    var cl = tcore.do_claim_retry(tk[0], dc, tk[1], tcore.MAX_TRY_9074)
+    bool ok = tcore.cl_ok(cl)
+    string code = tcore.cl_code(cl)
+    thist.mark(brand, user, day, ok, tcore.cl_base(cl), tcore.cl_extra(cl), code)
+    string msg = tcore.cl_msg(cl)
+    if tcore.cl_already(cl) { msg = "服务端已签到；" + msg }
+    string rep = (if ok then "签到成功" else "签到失败") + "（code=" + code + "）" + msg
+    string who = brand + " / " + user
+    applog.write("Trae", who + " | " + rep)
+    tauto.autoLogResult(who, cl)
+    return rep
+}
+
+export func trae_sign_all(): string {
+    var accs = trae_accounts()
+    string out = ""
+    for accs to a {
+        if a.len() < 2 { continue }
+        if out != "" { out = out + "\n" }
+        out = out + a[0] + " / " + a[1] + "：" + trae_sign(a[0], a[1])
+    }
+    return if out == "" then "没有 Trae 账号" else out
+}
+
+export func trae_regen(string brand, string user): string {
+    string dc = tdev.regenerate(brand, user)
+    return "已更换设备号：" + dc
+}
+
+export func trae_delete(string brand, string user): string {
+    var tk = trae_token(brand, user)
+    bool ok = tacc.remove(brand, user, tk[0])
+    return if ok then "已删除账号（历史与设备号保留）" else "账号未删除（可能已经删过）"
+}
+
+export func wb_accounts(): Array[Array[string]] {
+    return wauth.list_accounts()
+}
+
+export func wb_sign(string uid, string path): string {
+    var conn = wauth.connect_path(path)
+    if not conn.ok { return conn.err }
+    HttpClient? c = conn.client
+    if c == null { return "凭据可用，但没有建立 HTTP 客户端" }
+    wauto.set_current_uid(uid)
+    var r = wcheckin.run_auto(c, conn.endpoint)
+    string result = jsons.get_str(r.out, "result", "")
+    string report = jsons.get_str(r.out, "report", "")
+    var st = wauto.load_state_of(uid)
+    st.last_text = report
+    st.today_status = result
+    st.today_status_date = tcore.today_str()
+    if result == "CLAIMED" or result == "ALREADY" { st.signed_date = tcore.today_str() }
+    wauto.save_state_of(uid, st)
+    string rep = (if result == "" then "完成" else result) + "：" + report
+    applog.write("WorkBuddy", uid + " | " + rep)
+    return rep
+}
+
+export func wb_status(string uid, string path): string {
+    var conn = wauth.connect_path(path)
+    if not conn.ok { return conn.err }
+    HttpClient? c = conn.client
+    if c == null { return "凭据可用，但没有建立 HTTP 客户端" }
+    var r = wcheckin.fetch_status(c, conn.endpoint)
+    string rep = jsons.get_str(r.body, "report", "")
+    if rep == "" { rep = jsons.get_str(r.body, "message", "已查询签到状态") }
+    applog.write("WorkBuddy", uid + " | 状态 | " + rep)
+    return rep
+}
+
+export func wb_growth(string uid, string path): string {
+    var conn = wauth.connect_path(path)
+    if not conn.ok { return conn.err }
+    HttpClient? c = conn.client
+    if c == null { return "凭据可用，但没有建立 HTTP 客户端" }
+    var out = wgrowth.run_growth(c, conn.endpoint)
+    string rep = jsons.get_str(out, "report", "成长中心已执行")
+    applog.write("WorkBuddy", uid + " | 成长 | " + rep)
+    return rep
+}
+
+export func wb_doctor(string path): string {
+    var conn = wauth.connect_path(path)
+    if not conn.ok { return conn.err }
+    return "凭据正常：" + conn.label + "（" + wauth.credential_mode() + "）"
+}
+
+export func wb_sign_all(): string {
+    var accs = wb_accounts()
+    string out = ""
+    for accs to a {
+        if a.len() < 3 { continue }
+        if out != "" { out = out + "\n" }
+        out = out + a[1] + "：" + wb_sign(a[0], a[2])
+    }
+    return if out == "" then "没有 WorkBuddy 账号" else out
+}
+
+export func sign_all(): string {
+    return "【Trae】\n" + trae_sign_all() + "\n\n【WorkBuddy】\n" + wb_sign_all()
+}
+
+func hhmm(string s): Array[int] {
+    int cut = strings.find(s, ":", 0)
+    if cut < 1 or cut + 1 >= s.len() { return [0, 5] }
+    return [_int(strings.slice(s, 0, cut - 1)), _int(strings.slice(s, cut + 1, s.len() - 1))]
+}
+
+export func save_settings(bool traeOn, string traeAt, bool traeRetry, bool wbOn,
+                          string wbAt, bool wbPoll, int wbMinutes, bool tray, bool autostart): string {
+    var t = hhmm(traeAt)
+    tcfg.settingsSaveFrom(traeOn, t[0], t[1], traeRetry, tray)
+    tauto.autoApplySettings()
+    var c = wauto.load_cfg()
+    var w = hhmm(wbAt)
+    c.signin_on = wbOn
+    c.signin_at = _str(w[0]) + ":" + (if w[1] < 10 then "0" + _str(w[1]) else _str(w[1]))
+    c.poll_on = wbPoll
+    c.poll_minutes = wbMinutes
+    c.close_to_tray = tray
+    wauto.save_cfg(c)
+    string cmd = "\"" + Sys.exePath() + "\""
+    bool ok = if autostart then Sys.setAutostart("SignInHub", "SignInHub", cmd)
+                           else Sys.removeAutostart("SignInHub")
+    applog.write("SignInHub", "设置已保存 autostart=" + _str(autostart) + " ok=" + _str(ok))
+    return "设置已保存" + (if autostart and not ok then "（开机自启写入失败）" else "")
+}
+
+export func trae_auto_text(): string { return tauto.autoStatusText() }
+
+export func wb_auto_text(): string {
+    var c = wauto.load_cfg()
+    var st = wauto.load_state_of(wauto.current_uid())
+    int h = _int(times.format(times.now(), "%H"))
+    int m = _int(times.format(times.now(), "%M"))
+    return wauto.signin_hint(c, st, tcore.today_str(), h * 60 + m)
+}
+
+export func now_date(): string {
+    return times.format(times.now(), "%Y-%m-%d %H:%M:%S")
+}

@@ -1,0 +1,15 @@
+# leno.toml — SignInHub 每日签到中心
+[package]
+name = "SignInHub"
+version = "0.1.0"
+description = "Trae + WorkBuddy 统一签到中心（.ui 界面）"
+authors = "cheng8214"
+license = "Apache-2.0"
+
+[requires]
+# .ui 加载 / 托盘 / 控件、HTTPS 签到接口、token 解密/摘要、日志、Result/Option
+LenoSDL3   = ">=0.1.1"
+LenoWeb    = ">=1.0.0"
+LenoCrypto = ">=1.1.0"
+LenoLog    = ">=0.1.0"
+LenoResult = ">=0.1.0"
